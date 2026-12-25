@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frozen Crystal Tree — 3D Particle Christmas Tree</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Great+Vibes&family=Cinzel:wght@400;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-top: #040d09;
+      --bg-bottom: #081c14;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #0e2c1f 0%, var(--bg-bottom) 48%, var(--bg-top) 100%);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #e8f8ee;
+    }
+
+    #sceneCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #sceneCanvas.is-scattering {
+      cursor: grabbing;
+    }
+
+    .glass-pill {
+      background: rgba(9, 26, 18, 0.62);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(134, 239, 172, 0.2);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 244, 195, 0.08);
+    }
+
+    .merry-script {
+      font-family: 'Alex Brush', cursive;
+      text-shadow:
+        0 0 12px rgba(255, 214, 102, 0.65),
+        0 0 28px rgba(74, 222, 128, 0.32),
+        0 2px 6px rgba(0, 0, 0, 0.75);
+    }
+
+    /* 粒子散开时居中浮现的祝福语 */
+    #wennaOverlay {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(0.86);
+      transition:
+        opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
+    }
+
+    #wennaOverlay.is-visible {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    .wenna-script {
+      font-family: 'Great Vibes', 'Alex Brush', 'Cinzel', cursive;
+      background: linear-gradient(180deg, #fffbe6 0%, #ffe38a 48%, #f5b942 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter:
+        drop-shadow(0 0 14px rgba(255, 216, 94, 0.82))
+        drop-shadow(0 0 38px rgba(74, 222, 128, 0.32))
+        drop-shadow(0 4px 14px rgba(0, 18, 10, 0.85));
+    }
+
+    .status-dot {
+      box-shadow: 0 0 10px currentColor;
+    }
+  </style>
+</head>
+<body>
+  <!-- 主 3D 粒子画布 -->
+  <canvas id="sceneCanvas"></canvas>
+
+  <!-- 散开粒子时居中显现的祝福语 -->
+  <div
+    id="wennaOverlay"
+    class="fixed top-1/2 left-1/2 z-20 pointer-events-none text-center px-6 max-w-[92vw]"
+    aria-hidden="true"
+  >
+    <div class="wenna-script text-5xl sm:text-7xl md:text-8xl leading-tight tracking-wide whitespace-nowrap sm:whitespace-normal">
+      Wenna Merry Christmas
+    </div>
+  </div>
+
+  <!-- 左上角品牌徽章 -->
+  <header class="fixed top-4 left-4 z-20 pointer-events-none">
+    <div class="glass-pill rounded-full px-3.5 py-2 flex items-center gap-2.5 text-xs sm:text-sm">
+      <span class="w-2 h-2 rounded-full bg-amber-300 text-amber-300 status-dot animate-pulse"></span>
+      <span class="font-semibold tracking-wider text-amber-100">NOEL.JS</span>
+      <span class="text-emerald-300/60">·</span>
+      <span class="font-light text-emerald-100/90">Warm Pine Tree</span>
+    </div>
+  </header>
+
+  <!-- 右上角紧凑控制栏 -->
+  <aside class="fixed top-4 right-4 z-20 flex items-center gap-2">
+    <button
+      id="toggleRibbonBtn"
+      type="button"
+      class="glass-pill rounded-full px-3 py-2 text-xs text-emerald-100 hover:border-amber-300/50 hover:bg-emerald-950/60 transition active:scale-95"
+      title="切换螺旋光带"
+    >
+      光带: 开
+    </button>
+    <button
+      id="toggleSnowBtn"
+      type="button"
+      class="glass-pill rounded-full px-3 py-2 text-xs text-emerald-100 hover:border-amber-300/50 hover:bg-emerald-950/60 transition active:scale-95"
+      title="切换背景飘雪"
+    >
+      雪花: 开
+    </button>
+    <button
+      id="resetViewBtn"
+      type="button"
+      class="glass-pill rounded-full px-3 py-2 text-xs text-amber-200 hover:border-amber-300/60 hover:bg-emerald-950/60 transition active:scale-95"
+      title="重置视角与缩放"
+    >
+      重置
+    </button>
+  </aside>
+
+  <!-- 底部祝福语与交互提示 -->
+  <footer class="fixed bottom-5 inset-x-0 z-20 pointer-events-none flex flex-col items-center gap-2.5 px-4">
+    <div class="merry-script text-4xl sm:text-6xl text-amber-50/95 tracking-wide leading-none">
+      Merry Christmas
+    </div>
+    <div class="glass-pill rounded-full px-4 py-1.5 flex items-center gap-2 text-[11px] sm:text-xs text-emerald-100/90">
+      <span id="stateDot" class="w-1.5 h-1.5 rounded-full bg-emerald-300 text-emerald-300 status-dot"></span>
+      <span id="stateLabel">按住左键散开粒子 · 拖动旋转 · 松开聚合 · 滚轮缩放</span>
+    </div>
+  </footer>
+
+  <!-- 轻量消息提示框（替代 alert） -->
+  <div
+    id="toastBox"
+    class="fixed top-16 right-4 z-30 glass-pill rounded-xl px-3.5 py-2 text-xs text-amber-100 opacity-0 translate-y-2 pointer-events-none transition-all duration-300"
+  ></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. 配置与状态管理
+      // =========================================================================
+      const CONFIG = {
+        foliageCount: 2800,
+        trunkCount: 260,
+        auraCount: 380,
+        starCount: 520,
+        ribbonSamples: 420,
+        treeHeight: 430,
+        baseRadius: 168,
+        fov: 760,
+        minZoom: 0.45,
+        maxZoom: 2.35,
+        autoRotateSpeed: 0.0038,
+        scatterStrength: 1.0,
+        damping: 0.92
+      };
+
+      const state = {
+        width: 0,
+        height: 0,
+        dpr: Math.min(window.devicePixelRatio || 1, 2),
+        time: 0,
+
+        // 鼠标 / 触摸交互状态
+        isLeftDown: false,
+        isDragging: false,
+        pointerId: null,
+        lastX: 0,
+        lastY: 0,
+        dragDistance: 0,
+
+        // 3D 旋转与惯性
+        yaw: 0,
+        pitch: 0.08,
+        velYaw: 0,
+        velPitch: 0,
+
+        // 缩放
+        zoom: 1.0,
+        targetZoom: 1.0,
+
+        // 散开 / 聚合进度 (0 = 聚合, 1 = 完全散开)
+        scatterFactor: 0,
+        targetScatter: 0,
+        shimmerPulse: 0,
+
+        // 显示开关
+        showRibbon: true,
+        showSnow: true
+      };
+
+      const canvas = document.getElementById('sceneCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const stateLabel = document.getElementById('stateLabel');
+      const stateDot = document.getElementById('stateDot');
+      const wennaOverlay = document.getElementById('wennaOverlay');
+      const toggleRibbonBtn = document.getElementById('toggleRibbonBtn');
+      const toggleSnowBtn = document.getElementById('toggleSnowBtn');
+      const resetViewBtn = document.getElementById('resetViewBtn');
+      const toastBox = document.getElementById('toastBox');
+
+      let toastTimer = null;
+      function showToast(message) {
+        toastBox.textContent = message;
+        toastBox.classList.remove('opacity-0', 'translate-y-2');
+        toastBox.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastBox.classList.remove('opacity-100', 'translate-y-0');
+          toastBox.classList.add('opacity-0', 'translate-y-2');
+        }, 1600);
+      }
+
+      // =========================================================================
+      // 2. 伪随机与 3D 噪声辅助函数
+      // =========================================================================
+      function rand(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function pseudoCurl(x, y, z, t) {
+        const s = 0.011;
+        const nx = Math.sin(y * s + t * 1.1) + Math.cos(z * s * 1.3 - t * 0.8);
+        const ny = Math.sin(z * s + t * 0.9) + Math.cos(x * s * 1.2 + t * 1.0);
+        const nz = Math.sin(x * s - t * 1.1) + Math.cos(y * s * 1.1 - t * 0.7);
+        return [nx, ny, nz];
+      }
+
+      // =========================================================================
+      // 3. 粒子与几何体构建
+      // =========================================================================
+      const foliageParticles = [];
+      const trunkParticles = [];
+      const auraParticles = [];
+      const bgStars = [];
+      const ribbonPoints = [];
+
+      function buildTreeParticles() {
+        foliageParticles.length = 0;
+        trunkParticles.length = 0;
+        auraParticles.length = 0;
+
+        const H = CONFIG.treeHeight;
+        const R = CONFIG.baseRadius;
+
+        // 树冠分层冰晶粒子
+        for (let i = 0; i < CONFIG.foliageCount; i++) {
+          const t = Math.pow(Math.random(), 0.82); // 0 = 顶部, 1 = 底部
+          const y = (t - 0.52) * H;
+
+          // 轻微分层枝叶起伏，模拟参考图中的层次感
+          const tierWave = 1 + 0.08 * Math.sin(t * Math.PI * 14);
+          const coneRadius = Math.pow(t, 0.92) * R * tierWave;
+
+          // 表面偏重，内部保留立体感
+          const radialBias = Math.pow(Math.random(), 0.42);
+          const radius = coneRadius * radialBias;
+          const angle = rand(0, Math.PI * 2);
+
+          const bx = Math.cos(angle) * radius;
+          const bz = Math.sin(angle) * radius;
+          const by = y + rand(-4, 4);
+
+          // 散开方向：径向爆发 + 向上漂浮
+          const dirLen = Math.hypot(bx, by + 60, bz) || 1;
+          const expScale = rand(1.4, 3.6);
+          const ex = (bx / dirLen) * H * 0.95 * expScale + rand(-90, 90);
+          const ey = (by / dirLen) * H * 0.75 * expScale + rand(-110, 130);
+          const ez = (bz / dirLen) * H * 0.95 * expScale + rand(-90, 90);
+          // 暖色系圣诞树绿 -> 翠绿 -> 暖金灯饰点缀
+          const colorMix = Math.random();
+          let color;
+          if (colorMix > 0.90) {
+            color = [255, 224, 130]; // 暖金灯饰
+          } else if (colorMix > 0.78) {
+            color = [255, 193, 102]; // 琥珀暖光
+          } else if (colorMix > 0.34) {
+            color = [74, 206, 122];  // 圣诞翠绿
+          } else {
+            color = [34, 148, 86];   // 深松针绿
+          }
+
+          foliageParticles.push({
+            bx, by, bz,
+            x: bx, y: by, z: bz,
+            vx: 0, vy: 0, vz: 0,
+            ex, ey, ez,
+            size: rand(1.0, 2.8),
+            twinklePhase: rand(0, Math.PI * 2),
+            twinkleSpeed: rand(1.6, 4.2),
+            color,
+            alphaBase: rand(0.45, 0.95),
+            phaseOffset: rand(0, 1)
+          });
+        }
+
+        // 树干与底座粒子
+        for (let i = 0; i < CONFIG.trunkCount; i++) {
+          const t = Math.random();
+          const y = H * 0.48 - t * 66;
+          const flare = Math.pow(t, 2.2) * 24;
+          const radius = (11 + flare) * Math.sqrt(Math.random());
+          const angle = rand(0, Math.PI * 2);
+
+          const bx = Math.cos(angle) * radius;
+          const bz = Math.sin(angle) * radius;
+          const by = y;
+
+          trunkParticles.push({
+            bx, by, bz,
+            x: bx, y: by, z: bz,
+            vx: 0, vy: 0, vz: 0,
+            ex: bx * rand(4, 10) + rand(-80, 80),
+            ey: by + rand(-90, 90),
+            ez: bz * rand(4, 10) + rand(-80, 80),
+            size: rand(1.1, 2.3),
+            twinklePhase: rand(0, Math.PI * 2),
+            twinkleSpeed: rand(1.2, 2.8),
+            color: [176, 126, 82], // 暖棕树干
+            alphaBase: rand(0.4, 0.82),
+            phaseOffset: rand(0, 1)
+          });
+        }
+
+        // 树周浮游暖色微尘
+        for (let i = 0; i < CONFIG.auraCount; i++) {
+          const t = Math.random();
+          const y = (t - 0.5) * H * 1.18;
+          const r = (Math.pow(t, 0.85) * R + rand(18, 95));
+          const angle = rand(0, Math.PI * 2);
+
+          const bx = Math.cos(angle) * r;
+          const bz = Math.sin(angle) * r;
+          const by = y;
+
+          auraParticles.push({
+            bx, by, bz,
+            x: bx, y: by, z: bz,
+            vx: 0, vy: 0, vz: 0,
+            ex: bx * rand(1.8, 3.2),
+            ey: by + rand(-140, 140),
+            ez: bz * rand(1.8, 3.2),
+            size: rand(0.8, 1.9),
+            twinklePhase: rand(0, Math.PI * 2),
+            twinkleSpeed: rand(1.0, 3.0),
+            color: Math.random() > 0.45 ? [255, 226, 145] : [134, 239, 172],
+            alphaBase: rand(0.18, 0.55),
+            phaseOffset: rand(0, 1)
+          });
+        }
+      }
+
+      function buildRibbon() {
+        ribbonPoints.length = 0;
+        const H = CONFIG.treeHeight;
+        const R = CONFIG.baseRadius;
+        const turns = 5.2;
+
+        for (let i = 0; i < CONFIG.ribbonSamples; i++) {
+          const u = i / (CONFIG.ribbonSamples - 1);
+          const y = (u - 0.52) * H;
+          const radius = Math.pow(u, 0.92) * R * 1.07 + 6;
+          const angle = u * Math.PI * 2 * turns;
+
+          ribbonPoints.push({
+            u,
+            x: Math.cos(angle) * radius,
+            y,
+            z: Math.sin(angle) * radius
+          });
+        }
+      }
+
+      function buildBackgroundStars() {
+        bgStars.length = 0;
+        for (let i = 0; i < CONFIG.starCount; i++) {
+          bgStars.push({
+            x: Math.random(),
+            y: Math.random(),
+            size: Math.pow(Math.random(), 2.2) * 2.2 + 0.4,
+            speedY: rand(0.004, 0.022),
+            driftX: rand(-0.006, 0.006),
+            phase: rand(0, Math.PI * 2),
+            twinkle: rand(0.8, 2.8),
+            tint: Math.random() > 0.65 ? '255, 238, 190' : '220, 252, 231'
+          });
+        }
+      }
+
+      // =========================================================================
+      // 4. 3D 投影与渲染辅助
+      // =========================================================================
+      function project3D(x, y, z, cosY, sinY, cosP, sinP, zoom) {
+        // 绕 Y 轴旋转
+        const rx = x * cosY - z * sinY;
+        const rz0 = x * sinY + z * cosY;
+
+        // 绕 X 轴旋转 (pitch)
+        const ry = y * cosP - rz0 * sinP;
+        const rz = y * sinP + rz0 * cosP;
+
+        const cameraDist = CONFIG.fov / zoom;
+        const depth = cameraDist + rz;
+        if (depth <= 12) return null;
+
+        const scale = cameraDist / depth;
+        const cx = state.width * 0.5;
+        const cy = state.height * 0.50;
+
+        return {
+          sx: cx + rx * scale,
+          sy: cy + ry * scale,
+          scale,
+          depth: rz
+        };
+      }
+
+      function drawSnowflakeTopper(cosY, sinY, cosP, sinP, zoom) {
+        const apexY = -CONFIG.treeHeight * 0.55;
+        const centerProj = project3D(0, apexY, 0, cosY, sinY, cosP, sinP, zoom);
+        if (!centerProj) return;
+
+        const scatterScale = Math.max(0, 1 - state.scatterFactor * 1.15);
+        if (scatterScale <= 0.01) return;
+
+        const pulse = 1 + 0.08 * Math.sin(state.time * 3.2) + state.shimmerPulse * 0.25;
+        const outerR = 30 * centerProj.scale * zoom * pulse * scatterScale;
+        const innerR = outerR * 0.42;
+
+        ctx.save();
+        ctx.translate(centerProj.sx, centerProj.sy);
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 顶部暖黄星辉
+        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, outerR * 2.8);
+        glow.addColorStop(0, 'rgba(255, 248, 200, 0.98)');
+        glow.addColorStop(0.32, 'rgba(255, 208, 64, 0.55)');
+        glow.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, outerR * 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 头顶黄色五角星
+        ctx.rotate(Math.sin(state.time * 0.8) * 0.08 + state.yaw * 0.25);
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? outerR : innerR;
+          const ang = (i * Math.PI) / 5 - Math.PI / 2;
+          const px = Math.cos(ang) * r;
+          const py = Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+
+        const starGrad = ctx.createLinearGradient(0, -outerR, 0, outerR);
+        starGrad.addColorStop(0, '#fffbe0');
+        starGrad.addColorStop(0.55, '#ffd43b');
+        starGrad.addColorStop(1, '#f59f00');
+        ctx.fillStyle = starGrad;
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 249, 219, 0.95)';
+        ctx.lineWidth = Math.max(1, 1.6 * centerProj.scale * zoom);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawRibbon(cosY, sinY, cosP, sinP, zoom) {
+        if (!state.showRibbon) return;
+
+        const scatterFade = Math.max(0, 1 - state.scatterFactor * 1.45);
+        if (scatterFade <= 0.02) return;
+
+        const projected = [];
+        for (let i = 0; i < ribbonPoints.length; i++) {
+          const pt = ribbonPoints[i];
+          const p = project3D(pt.x, pt.y, pt.z, cosY, sinY, cosP, sinP, zoom);
+          if (p) projected.push({ ...p, u: pt.u });
+        }
+        if (projected.length < 2) return;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // 外层暖金光晕
+        ctx.beginPath();
+        for (let i = 0; i < projected.length; i++) {
+          const p = projected[i];
+          if (i === 0) ctx.moveTo(p.sx, p.sy);
+          else ctx.lineTo(p.sx, p.sy);
+        }
+        ctx.strokeStyle = `rgba(255, 196, 68, ${0.28 * scatterFade})`;
+        ctx.lineWidth = 7.5 * zoom;
+        ctx.stroke();
+
+        // 核心暖金亮线
+        ctx.strokeStyle = `rgba(255, 242, 185, ${0.92 * scatterFade})`;
+        ctx.lineWidth = 2.1 * zoom;
+        ctx.stroke();
+
+        // 沿光带流动的光点
+        const pulsePos = (state.time * 0.22) % 1;
+        const pulseIdx = Math.floor(pulsePos * (projected.length - 1));
+        const head = projected[pulseIdx];
+        if (head) {
+          const grad = ctx.createRadialGradient(head.sx, head.sy, 0, head.sx, head.sy, 18 * zoom);
+          grad.addColorStop(0, `rgba(255, 252, 224, ${0.98 * scatterFade})`);
+          grad.addColorStop(1, 'rgba(255, 196, 68, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(head.sx, head.sy, 18 * zoom, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      function drawBaseGlow(zoom) {
+        const cx = state.width * 0.5;
+        const cy = state.height * 0.5 + CONFIG.treeHeight * 0.51 * zoom;
+        const rx = CONFIG.baseRadius * 1.35 * zoom;
+        const ry = 26 * zoom;
+        const fade = Math.max(0.15, 1 - state.scatterFactor * 0.7);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx);
+        grad.addColorStop(0, `rgba(255, 214, 102, ${0.28 * fade})`);
+        grad.addColorStop(0.45, `rgba(52, 211, 153, ${0.15 * fade})`);
+        grad.addColorStop(1, 'rgba(5, 25, 16, 0)');
+
+        ctx.translate(cx, cy);
+        ctx.scale(1, ry / rx);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 5. 物理更新与主循环
+      // =========================================================================
+      function updatePhysics(dt) {
+        state.time += dt;
+
+        // 散开 / 聚合目标平滑过渡
+        state.targetScatter = state.isLeftDown ? 1 : 0;
+        const scatterRate = state.isLeftDown ? 5.2 : 3.6;
+        const prevScatter = state.scatterFactor;
+        state.scatterFactor += (state.targetScatter - state.scatterFactor) * Math.min(1, dt * scatterRate);
+
+        // 松开鼠标后触发轻微的聚合闪烁
+        if (!state.isLeftDown && prevScatter > 0.25 && state.scatterFactor < 0.22) {
+          state.shimmerPulse = 1.0;
+        }
+        state.shimmerPulse = Math.max(0, state.shimmerPulse - dt * 1.8);
+
+        // 缩放平滑
+        state.zoom += (state.targetZoom - state.zoom) * Math.min(1, dt * 9);
+
+        // 旋转与惯性
+        if (!state.isDragging) {
+          state.yaw += state.velYaw + CONFIG.autoRotateSpeed * (1 + state.scatterFactor * 0.45);
+          state.pitch += state.velPitch;
+          state.velYaw *= CONFIG.damping;
+          state.velPitch *= CONFIG.damping;
+        }
+        state.pitch = Math.max(-0.55, Math.min(0.62, state.pitch));
+
+        // 粒子弹簧 + Curl 噪声物理
+        const allGroups = [foliageParticles, trunkParticles, auraParticles];
+        const stiffness = state.isLeftDown ? 3.2 : 7.8;
+        const drag = state.isLeftDown ? 0.91 : 0.84;
+
+        for (let g = 0; g < allGroups.length; g++) {
+          const list = allGroups[g];
+          for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+
+            const tx = p.bx + (p.ex - p.bx) * state.scatterFactor;
+            const ty = p.by + (p.ey - p.by) * state.scatterFactor;
+            const tz = p.bz + (p.ez - p.bz) * state.scatterFactor;
+
+            const [nx, ny, nz] = pseudoCurl(p.x, p.y, p.z, state.time);
+            const curlAmp = (0.35 + state.scatterFactor * 2.8) * (g === 2 ? 1.4 : 1.0);
+
+            const ax = (tx - p.x) * stiffness + nx * curlAmp;
+            const ay = (ty - p.y) * stiffness + ny * curlAmp;
+            const az = (tz - p.z) * stiffness + nz * curlAmp;
+
+            p.vx = (p.vx + ax * dt) * drag;
+            p.vy = (p.vy + ay * dt) * drag;
+            p.vz = (p.vz + az * dt) * drag;
+
+            p.x += p.vx;
+            p.y += p.vy;
+            p.z += p.vz;
+          }
+        }
+
+        // 背景星尘漂移
+        if (state.showSnow) {
+          for (let i = 0; i < bgStars.length; i++) {
+            const s = bgStars[i];
+            s.y += s.speedY * dt;
+            s.x += s.driftX * dt;
+            if (s.y > 1.02) s.y = -0.02;
+            if (s.x > 1.02) s.x = -0.02;
+            if (s.x < -0.02) s.x = 1.02;
+          }
+        }
+
+        // 同步底部状态提示
+        if (state.isLeftDown) {
+          stateLabel.textContent = '粒子散开中 · 拖动可旋转视角 · 松开后聚合';
+          stateDot.className = 'w-1.5 h-1.5 rounded-full bg-sky-300 text-sky-300 status-dot';
+        } else if (state.scatterFactor > 0.08) {
+          stateLabel.textContent = '正在聚合重塑圣诞树…';
+          stateDot.className = 'w-1.5 h-1.5 rounded-full bg-cyan-200 text-cyan-200 status-dot';
+        } else {
+          stateLabel.textContent = '按住左键散开粒子 · 拖动旋转 · 松开聚合 · 滚轮缩放';
+          stateDot.className = 'w-1.5 h-1.5 rounded-full bg-cyan-300 text-cyan-300 status-dot';
+        }
+
+        // 同步居中祝福语显隐状态
+        const shouldShowWenna = state.isLeftDown || state.scatterFactor > 0.22;
+        wennaOverlay.classList.toggle('is-visible', shouldShowWenna);
+      }
+
+      function drawTextSparkles() {
+        const intensity = Math.max(0, Math.min(1, (state.scatterFactor - 0.12) / 0.72));
+        if (intensity <= 0.01) return;
+
+        const cx = state.width * 0.5;
+        const cy = state.height * 0.5;
+        const spreadX = Math.min(state.width * 0.36, 360);
+        const spreadY = Math.min(state.height * 0.14, 92);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 文字背后的柔和暖金/翠绿光晕
+        const halo = ctx.createRadialGradient(cx, cy, 10, cx, cy, spreadX * 0.75);
+        halo.addColorStop(0, `rgba(255, 214, 102, ${(0.22 * intensity).toFixed(3)})`);
+        halo.addColorStop(0.55, `rgba(52, 211, 153, ${(0.09 * intensity).toFixed(3)})`);
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(cx, cy, spreadX * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 环绕文字的闪烁星芒
+        const sparkleCount = 28;
+        for (let i = 0; i < sparkleCount; i++) {
+          const seed = i * 91.7;
+          const ang = seed + state.time * (0.45 + (i % 5) * 0.08);
+          const sx = cx + Math.cos(seed * 1.9 + state.time * 0.3) * spreadX * (0.25 + ((i * 17) % 100) / 120);
+          const sy = cy + Math.sin(ang) * spreadY * (0.35 + ((i * 29) % 100) / 140);
+          const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(state.time * 4.2 + seed));
+          const r = (1.1 + (i % 3) * 0.95) * intensity;
+
+          ctx.fillStyle = `rgba(255, 240, 178, ${(intensity * twinkle * 0.92).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 十字星芒高光
+          if (i % 4 === 0) {
+            const arm = r * 3.4;
+            ctx.strokeStyle = `rgba(255, 224, 130, ${(intensity * twinkle * 0.72).toFixed(3)})`;
+            ctx.lineWidth = 0.9;
+            ctx.beginPath();
+            ctx.moveTo(sx - arm, sy);
+            ctx.lineTo(sx + arm, sy);
+            ctx.moveTo(sx, sy - arm);
+            ctx.lineTo(sx, sy + arm);
+            ctx.stroke();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function render() {
+        // 暖绿夜空背景渐变
+        const bgGrad = ctx.createRadialGradient(
+          state.width * 0.5,
+          state.height * 0.42,
+          20,
+          state.width * 0.5,
+          state.height * 0.5,
+          Math.max(state.width, state.height) * 0.75
+        );
+        bgGrad.addColorStop(0, '#0f2f21');
+        bgGrad.addColorStop(0.5, '#081c14');
+        bgGrad.addColorStop(1, '#040d09');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, state.width, state.height);
+
+        // 同步底部状态提示
+        if (state.isLeftDown) {
+          stateLabel.textContent = '粒子散开中 · 拖动可旋转视角 · 松开后聚合';
+          stateDot.className = 'w-1.5 h-1.5 rounded-full bg-amber-300 text-amber-300 status-dot';
+        } else if (state.scatterFactor > 0.08) {
+          stateLabel.textContent = '正在聚合重塑圣诞树…';
+          stateDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-200 text-emerald-200 status-dot';
+        } else {
+          stateLabel.textContent = '按住左键散开粒子 · 拖动旋转 · 松开聚合 · 滚轮缩放';
+          stateDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-300 text-emerald-300 status-dot';
+        }
+
+        const cosY = Math.cos(state.yaw);
+        const sinY = Math.sin(state.yaw);
+        const cosP = Math.cos(state.pitch);
+        const sinP = Math.sin(state.pitch);
+        const zoom = state.zoom;
+
+        drawBaseGlow(zoom);
+
+        // 收集并按深度排序粒子
+        const renderQueue = [];
+        const groups = [foliageParticles, trunkParticles, auraParticles];
+
+        for (let g = 0; g < groups.length; g++) {
+          const list = groups[g];
+          for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            const proj = project3D(p.x, p.y, p.z, cosY, sinY, cosP, sinP, zoom);
+            if (!proj) continue;
+
+            const twinkle = 0.65 + 0.35 * Math.sin(state.time * p.twinkleSpeed + p.twinklePhase);
+            const alpha = Math.min(1, p.alphaBase * twinkle * (0.75 + state.shimmerPulse * 0.25));
+            const radius = Math.max(0.55, p.size * proj.scale * zoom);
+
+            renderQueue.push({
+              sx: proj.sx,
+              sy: proj.sy,
+              depth: proj.depth,
+              radius,
+              alpha,
+              color: p.color
+            });
+          }
+        }
+
+        renderQueue.sort((a, b) => b.depth - a.depth);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < renderQueue.length; i++) {
+          const item = renderQueue[i];
+          const [r, g, b] = item.color;
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${item.alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(item.sx, item.sy, item.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        drawRibbon(cosY, sinY, cosP, sinP, zoom);
+        drawSnowflakeTopper(cosY, sinY, cosP, sinP, zoom);
+        drawTextSparkles();
+      }
+
+      let lastTimestamp = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, (now - lastTimestamp) / 1000);
+        lastTimestamp = now;
+
+        updatePhysics(dt);
+        render();
+
+        requestAnimationFrame(loop);
+      }
+
+      // =========================================================================
+      // 6. 鼠标与触摸交互事件
+      // =========================================================================
+      function resizeCanvas() {
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.floor(state.width * state.dpr);
+        canvas.height = Math.floor(state.height * state.dpr);
+        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        // 仅响应鼠标左键或触摸
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+        canvas.setPointerCapture(e.pointerId);
+        state.pointerId = e.pointerId;
+        state.isLeftDown = true;
+        state.isDragging = true;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        state.dragDistance = 0;
+        state.velYaw = 0;
+        state.velPitch = 0;
+        canvas.classList.add('is-scattering');
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!state.isDragging || e.pointerId !== state.pointerId) return;
+
+        const dx = e.clientX - state.lastX;
+        const dy = e.clientY - state.lastY;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        state.dragDistance += Math.hypot(dx, dy);
+
+        const rotSpeed = 0.0068;
+        state.velYaw = dx * rotSpeed;
+        state.velPitch = dy * rotSpeed * 0.72;
+
+        state.yaw += state.velYaw;
+        state.pitch += state.velPitch;
+      });
+
+      function releasePointer(e) {
+        if (e.pointerId !== state.pointerId) return;
+        state.isLeftDown = false;
+        state.isDragging = false;
+        state.pointerId = null;
+        canvas.classList.remove('is-scattering');
+      }
+
+      canvas.addEventListener('pointerup', releasePointer);
+      canvas.addEventListener('pointercancel', releasePointer);
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      canvas.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+          state.targetZoom = Math.max(
+            CONFIG.minZoom,
+            Math.min(CONFIG.maxZoom, state.targetZoom * zoomFactor)
+          );
+        },
+        { passive: false }
+      );
+
+      // 顶部控件按钮
+      toggleRibbonBtn.addEventListener('click', () => {
+        state.showRibbon = !state.showRibbon;
+        toggleRibbonBtn.textContent = `光带: ${state.showRibbon ? '开' : '关'}`;
+        showToast(state.showRibbon ? '已开启螺旋光带' : '已隐藏螺旋光带');
+      });
+
+      toggleSnowBtn.addEventListener('click', () => {
+        state.showSnow = !state.showSnow;
+        toggleSnowBtn.textContent = `雪花: ${state.showSnow ? '开' : '关'}`;
+        showToast(state.showSnow ? '已开启背景雪花' : '已隐藏背景雪花');
+      });
+
+      resetViewBtn.addEventListener('click', () => {
+        state.targetZoom = 1.0;
+        state.pitch = 0.08;
+        state.velYaw = 0;
+        state.velPitch = 0;
+        state.isLeftDown = false;
+        canvas.classList.remove('is-scattering');
+        showToast('视角与缩放已重置');
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      // 初始化并启动循环
+      resizeCanvas();
+      buildTreeParticles();
+      buildRibbon();
+      buildBackgroundStars();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
